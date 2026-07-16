@@ -8,6 +8,8 @@ import { readFileSync, existsSync } from "node:fs";
 import { attest, verify, gate, writeProof, loadProof } from "../src/index.js";
 import { deriveTier } from "../src/tier.js";
 import { generateKeypair } from "../src/sign.js";
+import { audit } from "../src/audit.js";
+import { runHook } from "../src/hook.js";
 
 function die(msg) {
   process.stderr.write(`skillproof: ${msg}\n`);
@@ -109,6 +111,57 @@ switch (cmd) {
     for (const r of t.reasons) process.stdout.write(`  - ${r}\n`);
     break;
   }
+  case "audit": {
+    // skillproof audit <skill-dir|proof.json> <run-log.jsonl>
+    const proofArg = positional[0];
+    const logArg = positional[1];
+    if (!proofArg || !logArg) die("usage: skillproof audit <skill-dir|proof.json> <run-log.jsonl>");
+    let proof;
+    try {
+      proof = proofArg.endsWith(".json") ? JSON.parse(readFileSync(proofArg, "utf8")) : loadProof(proofArg);
+    } catch (e) {
+      die(e.message);
+    }
+    const records = readFileSync(logArg, "utf8").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => JSON.parse(l));
+    const r = audit(proof, records);
+    if (flags.json) {
+      process.stdout.write(JSON.stringify(r, null, 2) + "\n");
+    } else {
+      process.stdout.write(`${r.pass ? "CLEAN" : "VIOLATIONS"} — ${r.in_scope.length} in-scope effect(s)\n`);
+      for (const e of r.out_of_scope) process.stdout.write(`  [out-of-scope] ${e.action} on ${e.resource} — beyond declared capabilities\n`);
+      for (const e of r.unapproved) process.stdout.write(`  [unapproved]   ${e.action} on ${e.resource} — no approving decision (gate bypass)\n`);
+      for (const e of r.denied_but_executed) process.stdout.write(`  [denied]       ${e.action} on ${e.resource} — executed despite a deny\n`);
+      for (const e of r.unfulfilled) process.stdout.write(`  [unfulfilled]  ${e.action} on ${e.resource} — approved but never executed\n`);
+    }
+    process.exit(r.pass ? 0 : 2);
+    break;
+  }
+  case "hook": {
+    // Reads a Claude Code hook payload on stdin; gates the skill it refers to.
+    // Fail-safe: any error exits 0. Enforce with SKILLPROOF_ENFORCE=1.
+    let payload = {};
+    try {
+      const raw = readFileSync(0, "utf8");
+      payload = raw.trim() ? JSON.parse(raw) : {};
+    } catch {
+      process.exit(0); // unparseable payload → never wedge
+    }
+    const r = runHook(payload, {
+      enforce: process.env.SKILLPROOF_ENFORCE === "1" || flags.enforce === true,
+      minTier: process.env.SKILLPROOF_MIN_TIER || flags["min-tier"] || "T2",
+      skillsDir: process.env.SKILLPROOF_SKILLS_DIR || flags["skills-dir"],
+      key: resolveKey(flags),
+    });
+    if (r.block) {
+      process.stderr.write(`skillproof: BLOCKED — ${r.reason}\n`);
+      process.exit(2); // Claude Code treats PreToolUse exit 2 as a block
+    }
+    if (r.mode === "advisory" && r.reason && r.reason.includes("below required")) {
+      process.stderr.write(`skillproof: WARN — ${r.reason} (advisory; set SKILLPROOF_ENFORCE=1 to block)\n`);
+    }
+    process.exit(0);
+    break;
+  }
   case "keygen": {
     const { publicKey, privateKey } = generateKeypair();
     process.stdout.write(privateKey + publicKey);
@@ -123,6 +176,8 @@ switch (cmd) {
         "  skillproof verify <skill-dir> [--key K | --key-file F] [--json]\n" +
         "  skillproof gate   <skill-dir> --min-tier T3 [--key K | --key-file F] [--json]   # exit 2 if refused\n" +
         "  skillproof tier   <skill-dir>\n" +
+        "  skillproof audit  <skill-dir|proof.json> <run-log.jsonl>                         # runtime side-effect check\n" +
+        "  skillproof hook   < payload.json                                                 # Claude Code skill-load hook\n" +
         "  skillproof keygen                                                                # ed25519 keypair (PEM)\n"
     );
     process.exit(cmd ? 1 : 0);

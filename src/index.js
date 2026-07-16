@@ -11,3 +11,5 @@ export { runG1, runG4, observeCapabilities } from "./gates.js";
 export { validateProof, validateCapability, gatePassed, SKILLPROOF_VERSION, TIERS, GATE_IDS } from "./schema.js";
 export { deriveTier, tierAtLeast } from "./tier.js";
 export { attest, verify, gate, writeProof, loadProof, readSkillMeta } from "./proof.js";
+export { audit } from "./audit.js";
+export { runHook, resolveSkillDir } from "./hook.js";

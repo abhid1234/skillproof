@@ -1,6 +1,6 @@
 {
   "name": "@avee1234/skillproof",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The open trust manifest for AI-agent skills. A portable, signed sidecar that binds a skill to its provenance, its least-privilege capability scope, and the verification gates it passed — so a skill's trust survives crossing a platform boundary instead of being re-derived from scratch. Verify-then-install as a one-liner. Zero dependencies, harness-neutral.",
   "type": "module",
   "main": "src/index.js",
